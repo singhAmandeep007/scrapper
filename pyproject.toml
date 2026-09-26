@@ -1,0 +1,20 @@
+[tool.poetry]
+name = "harvester"
+version = "0.2.0"
+description = "Modular, multi-task web-harvesting framework built on Crawl4AI"
+authors = ["Amandeep Singh <55043082+singhAmandeep007@users.noreply.github.com>"]
+readme = "README.md"
+packages = [{ include = "harvester", from = "src" }]
+
+[tool.poetry.dependencies]
+python = "^3.11"
+crawl4ai = "^0.9.2"
+python-dotenv = "^1.2.3"
+unclecode-litellm = "^1.81.13"
+
+[tool.poetry.scripts]
+harvest = "harvester.__main__:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

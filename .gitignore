@@ -1,0 +1,29 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+
+# Environment and secrets
+.env
+
+# Harvester runtime data
+runs/
+output/
+profiles/auth/
+
+# Node (legacy)
+legacy/nodejs/node_modules/
+legacy/nodejs/dist/
+legacy/nodejs/images/
+
+# OS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/

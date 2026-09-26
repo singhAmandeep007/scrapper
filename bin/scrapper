@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# bin/scrapper - A wrapper that invokes the harvester CLI from the project root.
+#
+# Usage from any external application:
+#   /path/to/scrapper/bin/scrapper crawl https://example.com
+#   /path/to/scrapper/bin/scrapper media-harvest https://example.com --query "cats" --limit 5
+#   /path/to/scrapper/bin/scrapper doctor
+#   /path/to/scrapper/bin/scrapper --json media-harvest https://example.com --query "dogs" --limit 3
+#
+# The wrapper resolves the project root, activates the venv, and passes all
+# arguments to `harvest`. External consumers never need to know about Poetry.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# Activate the project venv if it exists, otherwise fall back to poetry run.
+if [ -f "$PROJECT_ROOT/.venv/bin/activate" ]; then
+    source "$PROJECT_ROOT/.venv/bin/activate"
+    exec python -m harvester "$@"
+else
+    cd "$PROJECT_ROOT"
+    exec poetry run harvest "$@"
+fi

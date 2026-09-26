@@ -1,0 +1,14 @@
+{
+  "domain": "www.pexels.com",
+  "search_url_template": "https://www.pexels.com/search/videos/{query}/",
+  "default_kind": "video",
+  "media_schema": null,
+  "pagination": {
+    "param": "page",
+    "needs_scan": true,
+    "note": "Append ?page=N; the SPA lazy-loads, so the generic adapter auto-scans."
+  },
+  "notes": "Hand-written module. Pexels is a lazy-loading SPA: run media-harvest with --scan so scrolling loads the <video> elements into result.media['videos'] (direct .mp4 URLs on videos.pexels.com). For image search instead, use template https://www.pexels.com/search/{query}/ and --kind image. Respect Pexels' license/terms for downloaded assets.",
+  "source": "handwritten",
+  "created_at": "2026-08-21T00:00:00+00:00"
+}
