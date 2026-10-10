@@ -158,7 +158,7 @@ class MediaHarvestTask:
              "ranked": len(ranked), "downloaded": downloaded}
         )
         return TaskResult(
-            summary=f"Harvested {downloaded} {kind_name}(s) for {spec.query!r} into {ctx.dir}",
+            summary=f"Harvested {downloaded} {kind_name}(s) for {spec.query!r} (job {ctx.task_id})",
             data={"downloaded": downloaded, "candidates": len(pool)},
         )
 

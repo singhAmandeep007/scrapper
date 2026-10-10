@@ -100,13 +100,15 @@ runs/<task-id>/
 ### As a service (REST + MCP)
 
 ```bash
-poetry run harvest serve      # REST at http://127.0.0.1:8000/v1, docs at /docs, MCP at /mcp
+poetry run harvest serve      # REST at http://127.0.0.1:8420/v1, docs at /docs, MCP at /mcp
 bin/scrapper mcp              # MCP over stdio, for agents that spawn the server
 docker compose up -d --build  # same service in Docker (needs HARVEST_API_KEY in .env)
 ```
 
 Jobs run in the background (`POST /v1/jobs/<task>`, then poll or pass a
-`callback_url`); agents get one MCP tool per task plus job tools. Gated sites use
+`callback_url`). Agents get one MCP tool per task plus job and result tools; every
+result says where its files are (local path, HTTP url, `harvester://` resource) and
+suggests the next tool calls. Gated sites use
 the session from `harvest login <site>` or credentials uploaded with
 `PUT /v1/sites/<site>/auth`. Full guide with Hermes, Claude Code, and n8n setups:
 [docs/service.md](docs/service.md).

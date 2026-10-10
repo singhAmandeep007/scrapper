@@ -9,7 +9,7 @@ defaults (``config.resolve_spec``), and hand off to ``service.runner``.
 
     harvest media-harvest https://ncs.io/music --query electronic --limit 3
     harvest --json news --query "Nvidia earnings"
-    harvest serve            # http://127.0.0.1:8000/docs and /mcp
+    harvest serve            # http://127.0.0.1:8420/docs and /mcp
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_serve = sub.add_parser("serve", help="Run the REST API + MCP-over-HTTP service")
     p_serve.add_argument("--host", help="Bind address (default: HARVEST_HOST or 127.0.0.1)")
-    p_serve.add_argument("--port", type=int, help="Port (default: HARVEST_PORT or 8000)")
+    p_serve.add_argument("--port", type=int, help="Port (default: HARVEST_PORT or 8420)")
 
     sub.add_parser("mcp", help="Run the MCP server over stdio (for agents that spawn it)")
     return parser

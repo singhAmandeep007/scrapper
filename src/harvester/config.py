@@ -57,11 +57,15 @@ class Settings:
     # Service (`harvest serve` / `harvest mcp`).
     api_key: str | None = None  # bearer token for REST + MCP-over-HTTP
     host: str = "127.0.0.1"
-    port: int = 8000
+    port: int = 8420
     max_concurrent_jobs: int = 2  # each job drives a headless browser
     job_timeout: int = 1800  # seconds before a running job is aborted
-    # Base URL other services use to reach this one; used to build file links.
-    public_url: str = "http://127.0.0.1:8000"
+    # Base URL for file links when there is no incoming request to derive it
+    # from (stdio MCP); HTTP callers get links built from the address they used.
+    public_url: str = "http://127.0.0.1:8420"
+    # Where runs/ lives as seen by callers on the host, when that differs from
+    # runs_dir (Docker bind mount). Used for ``local_path`` in job views.
+    local_runs_dir: Path | None = None
     # Accepted Host headers (DNS-rebinding guard). "*" accepts any.
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "::1", "host.docker.internal", "harvester")
 
@@ -87,11 +91,12 @@ class Settings:
             rate_limit_delay=float(os.getenv("HARVEST_RATE_LIMIT_DELAY", "0")),
             api_key=os.getenv("HARVEST_API_KEY") or None,
             host=os.getenv("HARVEST_HOST", "127.0.0.1"),
-            port=int(os.getenv("HARVEST_PORT", "8000")),
+            port=int(os.getenv("HARVEST_PORT", "8420")),
             max_concurrent_jobs=int(os.getenv("HARVEST_MAX_CONCURRENT_JOBS", "2")),
             job_timeout=int(os.getenv("HARVEST_JOB_TIMEOUT", "1800")),
             public_url=os.getenv("HARVEST_PUBLIC_URL")
-            or local_url(os.getenv("HARVEST_HOST", "127.0.0.1"), os.getenv("HARVEST_PORT", "8000")),
+            or local_url(os.getenv("HARVEST_HOST", "127.0.0.1"), os.getenv("HARVEST_PORT", "8420")),
+            local_runs_dir=Path(os.environ["HARVEST_LOCAL_RUNS_DIR"]) if os.getenv("HARVEST_LOCAL_RUNS_DIR") else None,
             allowed_hosts=_csv(os.getenv("HARVEST_ALLOWED_HOSTS"))
             or cls.__dataclass_fields__["allowed_hosts"].default,
         )
@@ -120,7 +125,7 @@ def harvest_home() -> Path:
 
 def local_url(host: str, port: str) -> str:
     """``http://host:port``, with a wildcard bind address mapped to loopback
-    (``0.0.0.0`` is not a reachable URL). ``local_url("0.0.0.0", "8000")``."""
+    (``0.0.0.0`` is not a reachable URL). ``local_url("0.0.0.0", "8420")``."""
     if host in ("0.0.0.0", "::", ""):
         host = "127.0.0.1"
     return f"http://{host}:{port}"

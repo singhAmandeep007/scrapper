@@ -1,4 +1,4 @@
-# harvester service image: REST API + MCP (streamable HTTP) on port 8000.
+# harvester service image: REST API + MCP (streamable HTTP) on port 8420.
 #
 # The Playwright base image ships Chromium and its system deps; its tag must
 # match the `playwright` version in poetry.lock (currently 1.62.0).
@@ -36,15 +36,15 @@ RUN /opt/poetry/bin/poetry install --only main
 COPY profiles ./profiles
 
 ENV HARVEST_HOST=0.0.0.0 \
-    HARVEST_PORT=8000 \
+    HARVEST_PORT=8420 \
     HARVEST_RUNS_DIR=/app/runs \
     HARVEST_PROFILES_DIR=/app/profiles
 
 RUN mkdir -p /app/runs /app/profiles/auth && chown -R pwuser:pwuser /app/runs /app/profiles
 USER pwuser
 
-EXPOSE 8000
+EXPOSE 8420
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8420/healthz', timeout=4)"
 
 CMD ["harvest", "serve"]

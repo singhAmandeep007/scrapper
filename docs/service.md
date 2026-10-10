@@ -15,7 +15,7 @@ All of them use the same task inputs (`src/harvester/inputs.py`), so a field mea
 ### In a terminal
 
 ```bash
-poetry run harvest serve                 # http://127.0.0.1:8000, docs at /docs
+poetry run harvest serve                 # http://127.0.0.1:8420, docs at /docs
 poetry run harvest serve --port 8765
 ```
 
@@ -36,10 +36,11 @@ The MCP client launches this itself, so you never run it by hand.
 ```bash
 echo "HARVEST_API_KEY=$(openssl rand -hex 32)" >> .env
 docker compose up -d --build
-curl http://127.0.0.1:8000/healthz
+curl http://127.0.0.1:8420/healthz
 ```
 
-- The port is published on host loopback only (`127.0.0.1:8000`).
+- The port is published on host loopback only (`127.0.0.1:8420`).
+- Set `HARVEST_LOCAL_RUNS_DIR` in `.env` to the absolute host path of `runs/`, so `local_path` in job results points at files on your machine rather than inside the container.
 - `runs/` and `profiles/` are bind-mounted, so outputs and logins are shared with the host.
 - Ollama on the host is reached at `host.docker.internal:11434`.
 - The compose network is named `harvester`, so other compose projects can join it (see [From other containers](#from-other-containers)).
@@ -74,6 +75,8 @@ Interactive docs and the OpenAPI spec are at `/docs` and `/openapi.json`.
 | `GET` | `/v1/jobs` | Recent jobs (`?limit=&status=&task=`) |
 | `GET` | `/v1/jobs/{id}` | Status and results; `?wait=N` long-polls |
 | `POST` | `/v1/jobs/{id}/cancel` | Cancel a queued or running job |
+| `POST` | `/v1/jobs/{id}/rerun` | Start a new job from this one's inputs; body `{"overrides": {...}}` |
+| `GET` | `/v1/jobs/{id}/files` | List the job's files (`?pattern=media/*`) |
 | `DELETE` | `/v1/jobs/{id}` | Delete a finished job's folder |
 | `GET` | `/v1/jobs/{id}/files/{path}` | Download a produced file |
 | `GET` | `/v1/tasks` | Tasks and their input JSON schemas |
@@ -91,13 +94,13 @@ export H="Authorization: Bearer $HARVEST_API_KEY"
 # Short job: wait for the result in one call
 curl -s -H "$H" -H 'content-type: application/json' \
   -d '{"query": "Nvidia earnings", "limit": 5}' \
-  "http://127.0.0.1:8000/v1/jobs/news?wait=60"
+  "http://127.0.0.1:8420/v1/jobs/news?wait=60"
 
 # Long job: start it, then poll
 curl -s -H "$H" -H 'content-type: application/json' \
   -d '{"url": "https://ncs.io/music", "query": "electronic", "match": "order", "limit": 3, "max_pages": 1, "max_depth": 0}' \
-  http://127.0.0.1:8000/v1/jobs/media-harvest
-curl -s -H "$H" "http://127.0.0.1:8000/v1/jobs/<id>?wait=120"
+  http://127.0.0.1:8420/v1/jobs/media-harvest
+curl -s -H "$H" "http://127.0.0.1:8420/v1/jobs/<id>?wait=120"
 ```
 
 ### The job view
@@ -115,8 +118,9 @@ REST responses, MCP tool results and callbacks all use the same shape (`job_view
   "media": [
     {
       "path": "media/000.mp3",
-      "url": "http://127.0.0.1:8000/v1/jobs/<id>/files/media/000.mp3",
+      "url": "http://127.0.0.1:8420/v1/jobs/<id>/files/media/000.mp3",
       "local_path": "/.../runs/<id>/media/000.mp3",
+      "resource_uri": "harvester://jobs/<id>/files/media/000.mp3",
       "kind": "audio", "content_type": "audio/mpeg", "bytes": 4192174,
       "score": 1.0, "source_url": "https://...", "page_url": "https://ncs.io/music"
     }
@@ -128,8 +132,10 @@ REST responses, MCP tool results and callbacks all use the same shape (`job_view
 }
 ```
 
-- `url` is for callers that reach the service over HTTP. It is built from `HARVEST_PUBLIC_URL` and needs the bearer token.
-- `local_path` is for callers on the same machine.
+- `url` is for callers that reach the service over HTTP, and needs the bearer token.
+  It is built from the address the caller used, so Hermes on the host gets `http://127.0.0.1:8420/...` while a container gets `http://harvester:8420/...`.
+  Callbacks use the address of whoever submitted the job; `HARVEST_PUBLIC_URL` is the fallback when there is no request (stdio).
+- `local_path` is for callers on the same machine (host path from `HARVEST_LOCAL_RUNS_DIR` when the service runs in Docker).
 
 ## Site logins and credentials
 
@@ -144,11 +150,11 @@ Credentials are keyed by adapter name; `harvest sites` lists the adapters and sh
    ```bash
    curl -s -H "$H" -H 'content-type: application/json' -X PUT \
      -d @<(jq '{storage_state: .}' profiles/auth/pixverse.json) \
-     http://127.0.0.1:8000/v1/sites/pixverse/auth
+     http://127.0.0.1:8420/v1/sites/pixverse/auth
 
    curl -s -H "$H" -H 'content-type: application/json' -X PUT \
      -d '{"secrets": {"API_KEY": "...", "COOKIE": "session=...; other=..."}}' \
-     http://127.0.0.1:8000/v1/sites/<site>/auth
+     http://127.0.0.1:8420/v1/sites/<site>/auth
    ```
 
 3. **Environment variables**, which override saved files: `<SITE>_STORAGE_STATE`, `<SITE>_COOKIE`, `<SITE>_API_KEY`, or any `<SITE>_<NAME>`.
@@ -158,10 +164,55 @@ Both live in `SiteAdapter` (`src/harvester/sites/base.py`), so a new key- or tok
 
 ## MCP
 
-Tools: `crawl`, `extract`, `media_harvest`, `news`, `site_learn` (one per task, same fields as REST), plus `get_job`, `list_jobs`, `cancel_job`, `read_file` and `list_sites`.
-A task tool waits up to `wait_seconds` (default 60).
-If the job is still running, the tool returns its id so the agent can call `get_job` with its own `wait_seconds`.
-`read_file` returns text outputs (page Markdown, extraction JSON, `run.log`) so an agent can read results without file access.
+### Tools
+
+| Tool | Purpose |
+|---|---|
+| `crawl`, `extract`, `media_harvest`, `news`, `site_learn` | Start a job (one per task, same fields as REST). Waits up to `wait_seconds` (default 60). |
+| `get_job` | Status and results of a job; `wait_seconds` long-polls a running one |
+| `list_jobs` | Recent jobs, filterable by status and task |
+| `cancel_job` | Cancel a queued or running job |
+| `rerun_job` | Run a past job again, changing only the fields in `overrides` (e.g. `{"limit": 10, "scan": true}`) |
+| `list_files` | Every file in a job folder (glob `pattern`, e.g. `media/*`) with size, type and all three locations |
+| `read_file` | Text output: page Markdown, extraction JSON, `news.json`, `run.log` |
+| `view_media` | A preview of a harvested image, so a vision-capable agent can check it matches |
+| `list_sites` | Site adapters and whether each is logged in |
+
+### What a job result contains
+
+Task tools, `get_job` and `rerun_job` return:
+
+1. **A readable summary** (many clients pass only this to the model):
+   status, the job folder on this machine, the HTTP and `harvester://` prefixes, every produced file with its `local_path`, and the suggested next calls.
+2. **The full job view as JSON**, also sent as structured content.
+3. **A resource link per file** (media, extractions, page Markdown, manifest), with its MIME type and size.
+
+Each file is reachable three ways: `local_path` (same machine), `url` (HTTP with the bearer token), and `resource_uri` (MCP resource read).
+
+`next_steps` lists tool calls the agent can make as-is, each with arguments and a reason:
+
+| Situation | Suggested call |
+|---|---|
+| Job still running | `get_job(job_id, wait_seconds=120)` |
+| Images downloaded | `view_media(job_id, index=0)` to check the best match |
+| Several files | `list_files(job_id, pattern="media/*")` |
+| Pages or extractions produced | `read_file(job_id, path=...)` |
+| News fetched | `crawl(url=<top story>)` |
+| Media search found nothing | `rerun_job(job_id, overrides={scan, wider max_pages, match="order"})` |
+| Gated site without a login | `list_sites`, and ask the user to run `bin/scrapper login <site>` |
+| Job failed | `read_file(job_id, path="run.log")`, then `rerun_job` |
+
+### Resources
+
+| URI | Content |
+|---|---|
+| `harvester://jobs` | Recent jobs (JSON) |
+| `harvester://jobs/{job_id}` | One job view (JSON) |
+| `harvester://jobs/{job_id}/files/{path}` | Any produced file: text for Markdown/JSON/logs, binary for media (up to 25 MB) |
+
+### Prompts
+
+Ready-made workflows a client can list: `harvest_media(site_url, what, count)`, `summarize_page(url, focus)` and `news_brief(topic, days, stories)`.
 
 ### Hermes Agent
 
@@ -180,7 +231,7 @@ or connect to the running service:
 ```yaml
 mcp_servers:
   harvester:
-    url: http://127.0.0.1:8000/mcp
+    url: http://127.0.0.1:8420/mcp
     headers:
       Authorization: "Bearer <HARVEST_API_KEY>"
     timeout: 300
@@ -193,7 +244,7 @@ claude mcp add harvester -- /Users/<you>/Developer/github/scrapper/bin/scrapper 
 ```
 
 ```bash
-claude mcp add --transport http harvester http://127.0.0.1:8000/mcp --header "Authorization: Bearer <HARVEST_API_KEY>"
+claude mcp add --transport http harvester http://127.0.0.1:8420/mcp --header "Authorization: Bearer <HARVEST_API_KEY>"
 ```
 
 ## n8n
@@ -217,9 +268,9 @@ Add an "MCP Client Tool" to the agent, with endpoint `{{base}}/mcp`, transport "
 
 | n8n runs | harvester runs | `{{base}}` |
 |---|---|---|
-| in Docker | in Docker (this compose file) | `http://harvester:8000`, after joining the network below |
-| in Docker | on the host (`harvest serve`) | `http://host.docker.internal:8000` (Docker Desktop; on Linux also set `HARVEST_HOST=0.0.0.0` and an API key) |
-| on the host | anywhere | `http://127.0.0.1:8000` |
+| in Docker | in Docker (this compose file) | `http://harvester:8420`, after joining the network below |
+| in Docker | on the host (`harvest serve`) | `http://host.docker.internal:8420` (Docker Desktop; on Linux also set `HARVEST_HOST=0.0.0.0` and an API key) |
+| on the host | anywhere | `http://127.0.0.1:8420` |
 
 ## From other containers
 
@@ -236,8 +287,8 @@ networks:
     external: true
 ```
 
-Then call `http://harvester:8000` with the bearer token.
-File links in job views use `HARVEST_DOCKER_PUBLIC_URL` (default `http://harvester:8000`), so they resolve from those containers.
+Then call `http://harvester:8420` with the bearer token.
+File links in job views are built from that address, so they resolve from those containers.
 
 ## Configuration
 
@@ -246,8 +297,9 @@ All settings are environment variables; see `.env.example` for the full list.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HARVEST_API_KEY` | unset | Bearer token. Required off loopback and in Docker. |
-| `HARVEST_HOST` / `HARVEST_PORT` | `127.0.0.1` / `8000` | Bind address |
-| `HARVEST_PUBLIC_URL` | `http://<host>:<port>` | Base for file links in job views |
+| `HARVEST_HOST` / `HARVEST_PORT` | `127.0.0.1` / `8420` | Bind address |
+| `HARVEST_PUBLIC_URL` | `http://<host>:<port>` | Fallback base for file links (stdio MCP) |
+| `HARVEST_LOCAL_RUNS_DIR` | unset | Host path of `runs/` for `local_path` when running in Docker |
 | `HARVEST_ALLOWED_HOSTS` | localhost, Docker names | Accepted Host headers; `*` accepts any |
 | `HARVEST_MAX_CONCURRENT_JOBS` | `2` | Jobs that run at once |
 | `HARVEST_JOB_TIMEOUT` | `1800` | Seconds before a running job is aborted |

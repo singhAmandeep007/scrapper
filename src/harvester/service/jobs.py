@@ -26,7 +26,7 @@ import httpx
 
 from ..config import Settings, resolve_spec
 from ..context import RunContext
-from ..inputs import TaskInput
+from ..inputs import INPUTS, TaskInput
 from ..models import TERMINAL_STATUSES, Manifest
 from .runner import execute, prepare
 from .views import job_view
@@ -91,6 +91,13 @@ class JobManager:
         log.info("queued %s", ctx.task_id)
         return ctx.task_id
 
+    def rerun(self, job_id: str, overrides: dict | None = None, *, callback_url: str | None = None) -> str:
+        """Submit a new job with a past job's inputs, changed by ``overrides``.
+
+        Raises pydantic.ValidationError if an override is not a field of that task."""
+        spec = self.get(job_id).spec
+        return self.submit(INPUTS[spec.task].from_spec(spec, overrides), callback_url=callback_url)
+
     async def _run(self, ctx: RunContext, callback_url: str | None) -> None:
         try:
             async with self._slots:
@@ -154,6 +161,21 @@ class JobManager:
         if not target.is_relative_to(root) or not target.is_file():
             raise FileNotFoundError(rel)
         return target
+
+    def list_files(self, job_id: str, pattern: str = "**/*", *, limit: int = 500) -> list[str]:
+        """Relative paths of files in a job folder matching a glob, sorted.
+
+        ``state/`` (crawl internals) is skipped unless the pattern names it."""
+        if ".." in Path(pattern).parts or Path(pattern).is_absolute():
+            raise ValueError("pattern must stay inside the job folder")
+        root = self.job_dir(job_id)
+        rels = sorted(
+            str(path.relative_to(root)) for path in root.glob(pattern)
+            if path.is_file() and not path.name.startswith(".")
+        )
+        if not pattern.startswith("state"):
+            rels = [rel for rel in rels if not rel.startswith("state/")]
+        return rels[:limit]
 
     def get(self, job_id: str) -> Manifest:
         path = self.job_dir(job_id) / "manifest.json"

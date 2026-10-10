@@ -4,6 +4,8 @@
     GET    /v1/jobs                   recent jobs
     GET    /v1/jobs/{id}              status + results (``?wait=30`` long-polls)
     POST   /v1/jobs/{id}/cancel       cancel a queued/running job
+    POST   /v1/jobs/{id}/rerun        start a new job from this one's inputs (+ overrides)
+    GET    /v1/jobs/{id}/files        list the job's files (``?pattern=media/*``)
     DELETE /v1/jobs/{id}              delete a finished job's folder
     GET    /v1/jobs/{id}/files/{path} download a produced file
     GET    /v1/tasks                  tasks + their input JSON schemas
@@ -17,7 +19,7 @@ Every route except ``/healthz`` and the docs requires ``Authorization: Bearer
 $HARVEST_API_KEY`` when a key is configured. Interactive docs: ``/docs``.
 
     app = create_app(Settings.load())
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8420)
 """
 
 # No ``from __future__ import annotations``: the per-task routes are built in a
@@ -35,7 +37,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, ValidationError
 
 from .. import __version__
 from ..config import Settings
@@ -45,7 +47,7 @@ from ..models import TERMINAL_STATUSES, JobStatus
 from ..sites import SITES
 from .jobs import JobActive, JobManager, JobNotFound
 from .mcp import build_mcp
-from .views import job_view, sites_view
+from .views import file_listing, job_view, request_base_url, sites_view
 
 _PUBLIC_PATHS = frozenset({"/healthz", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
 _SECRET_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -54,6 +56,12 @@ _MAX_WAIT = 600
 # =============================================================================
 # Types
 # =============================================================================
+
+
+class RerunRequest(BaseModel):
+    overrides: dict[str, Any] = Field(
+        default_factory=dict, description="Fields to change, named as in the task's input, e.g. {\"limit\": 10}"
+    )
 
 
 class SiteAuthUpload(BaseModel):
@@ -171,6 +179,31 @@ def _job_routes(app: FastAPI, jobs: JobManager, settings: Settings) -> None:
             await jobs.wait(job_id, 10)
         return respond(job_id)
 
+    @app.post("/v1/jobs/{job_id}/rerun", tags=["jobs"], status_code=202)
+    async def rerun_job(
+        job_id: str,
+        body: RerunRequest,
+        wait: int = Query(0, ge=0, le=_MAX_WAIT, description="Hold the response up to N seconds for the result"),
+        callback_url: HttpUrl | None = Query(None, description="POSTed the finished job"),
+    ):
+        """Start a new job with this job's inputs, changed by ``overrides``."""
+        lookup(job_id)
+        try:
+            new_id = jobs.rerun(job_id, body.overrides, callback_url=str(callback_url) if callback_url else None)
+        except ValidationError as error:
+            raise HTTPException(422, error.errors(include_url=False)) from None
+        await jobs.wait(new_id, wait)
+        return respond(new_id)
+
+    @app.get("/v1/jobs/{job_id}/files", tags=["jobs"])
+    async def list_files(job_id: str, pattern: str = Query("**/*", description="Glob, e.g. 'media/*'")) -> list[dict[str, Any]]:
+        """Every file in the job folder with its size, type, url, local_path and resource_uri."""
+        lookup(job_id)
+        try:
+            return file_listing(jobs.job_dir(job_id), jobs.list_files(job_id, pattern), settings)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+
     @app.delete("/v1/jobs/{job_id}", tags=["jobs"], status_code=204)
     async def delete_job(job_id: str) -> None:
         lookup(job_id)
@@ -274,7 +307,8 @@ def _write_private(path: Path, data: Any) -> None:
 
 
 class _Guard:
-    """ASGI middleware: Host-header allowlist (DNS-rebinding guard) + bearer token.
+    """ASGI middleware: Host-header allowlist (DNS-rebinding guard) + bearer token,
+    then records the caller's base URL for links in job views.
 
     Pure ASGI rather than BaseHTTPMiddleware so MCP's streamed responses pass
     through untouched."""
@@ -298,11 +332,14 @@ class _Guard:
             if scheme.lower() != "bearer" or not secrets.compare_digest(token.strip(), self.api_key):
                 await _deny(send, 401, "missing or invalid bearer token", {"www-authenticate": "Bearer"})
                 return
+        # The Host header passed the allowlist, so it is safe to echo into links.
+        if headers.get("host"):
+            request_base_url.set(f"{scope.get('scheme', 'http')}://{headers['host']}")
         await self.app(scope, receive, send)
 
 
 def _hostname(host_header: str) -> str:
-    """``example:8000`` -> ``example``; ``[::1]:8000`` -> ``::1``."""
+    """``example:8420`` -> ``example``; ``[::1]:8420`` -> ``::1``."""
     host = host_header.strip().lower()
     if host.startswith("["):
         return host[1:].split("]", 1)[0]

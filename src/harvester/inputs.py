@@ -83,6 +83,22 @@ class TaskInput(BaseModel):
             partial["options"] = options
         return partial
 
+    @classmethod
+    def from_spec(cls, spec: TaskSpec, overrides: dict[str, Any] | None = None) -> "TaskInput":
+        """Rebuild an input from a saved spec (the inverse of ``to_partial``), then
+        apply ``overrides``. Spec keys the model doesn't declare (CLI-only options
+        like ``output``) are dropped, so a re-run can never pick them up.
+
+            MediaHarvestInput.from_spec(manifest.spec, {"limit": 10, "scan": True})
+        """
+        values: dict[str, Any] = {}
+        for name in cls.model_fields:
+            key = cls.renames.get(name, name)
+            value = getattr(spec, key) if key in TaskSpec.model_fields else spec.options.get(key)
+            if value is not None and value != "":
+                values[name] = value
+        return cls(**(values | (overrides or {})))
+
 
 class LLMInput(TaskInput):
     """Fields shared by tasks that can use an LLM."""
