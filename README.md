@@ -5,7 +5,8 @@ A modular, multi-task web-harvesting framework built on
 Point it at a URL, pick a task, and it writes a self-contained **task folder**
 with everything it did: responses, params, extractions, and downloads.
 
-Designed to be consumed by other applications via CLI or JSON output.
+Designed to be consumed by other applications: as a local **service** (REST API +
+MCP for agents like Hermes, Claude, or n8n), or via the CLI with JSON output.
 
 ## Setup
 
@@ -87,7 +88,7 @@ harvest run runs/<id>/task.json
 runs/<task-id>/
   task.json        the resolved, hand-editable, re-runnable spec
   run.log          verbatim log of every crawl, LLM call, and download
-  manifest.json    index: params + every page, extraction, and media item with provenance
+  manifest.json    index: status, result, params, every page, extraction, and media item with provenance
   pages/           <n>.md / .png / .result.json per crawled page
   extractions/     structured JSON per page
   media/           downloaded files + <n>.meta.json sidecars (src, page, scores, dims)
@@ -95,6 +96,22 @@ runs/<task-id>/
 ```
 
 ## Consuming from another application
+
+### As a service (REST + MCP)
+
+```bash
+poetry run harvest serve      # REST at http://127.0.0.1:8000/v1, docs at /docs, MCP at /mcp
+bin/scrapper mcp              # MCP over stdio, for agents that spawn the server
+docker compose up -d --build  # same service in Docker (needs HARVEST_API_KEY in .env)
+```
+
+Jobs run in the background (`POST /v1/jobs/<task>`, then poll or pass a
+`callback_url`); agents get one MCP tool per task plus job tools. Gated sites use
+the session from `harvest login <site>` or credentials uploaded with
+`PUT /v1/sites/<site>/auth`. Full guide with Hermes, Claude Code, and n8n setups:
+[docs/service.md](docs/service.md).
+
+### From the CLI
 
 Every run is fully specified by a JSON `TaskSpec`, so automation needs no bespoke
 API. An **Execute Command** node can call:
@@ -116,9 +133,9 @@ where to find everything.
 
 | To add... | Do this |
 |---|---|
-| a new **task** | class with `run(ctx)` in `src/harvester/tasks/`, `@TASKS.register("name")` |
+| a new **task** | class with `run(ctx)` in `src/harvester/tasks/`, `@TASKS.register("name")`, plus its input model in `inputs.py` with `@INPUTS.register("name")` (becomes a CLI subcommand, REST route, and MCP tool) |
 | a new **media type** | `MediaKind` in `crawl/media.py`, `@MEDIA_KINDS.register(...)` |
-| a **site with quirks** | `SiteAdapter` in `sites/`, `@SITES.register("name")` |
+| a **site with quirks** | `SiteAdapter` in `sites/`, `@SITES.register("name")`; read API keys/tokens with `self.secret(settings, "API_KEY")` |
 | a **simple site module** | write `profiles/<domain>.json`: no code |
 | a new **matcher** (e.g. CLIP) | class with async `score()` in `crawl/scoring.py`, `@MATCHERS.register(...)` |
 | a new **LLM provider** | class in `llm/`, `@PROVIDERS.register("name")` |
@@ -128,13 +145,17 @@ where to find everything.
 ```text
 src/harvester/
   cli.py __main__.py doctor.py     CLI, entrypoint, pre-flight check
+  inputs.py                        typed task inputs: one source for CLI flags, REST bodies, MCP tools
   registry.py config.py models.py  the extension seam, settings/layering, data contracts
+  service/                         runner (shared), job manager, REST API, MCP server
   logging.py context.py            run.log; the task-folder-as-object
   llm/                             providers: ollama, litellm/gemini, none
   crawl/                           engine (AsyncWebCrawler), profiles, media, scoring
   sites/                           site adapters: base, registry, generic, ncs, pixverse
   tasks/                           crawl, extract, site-learn, media-harvest
 bin/scrapper                       wrapper script for external consumption
+Dockerfile docker-compose.yml      the service as a container
+docs/service.md                    running and connecting to the service
 docs/crawl4ai-guide.md             Crawl4AI reference
 profiles/                          cached + hand-written site modules
 runs/                              task outputs (gitignored)

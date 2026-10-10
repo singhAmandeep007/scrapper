@@ -56,25 +56,44 @@ def make_task_id(spec: TaskSpec) -> str:
     return "-".join(p for p in parts if p)
 
 
+def _unique_id(runs_dir: Path, base: str) -> str:
+    """``base`` if its folder is free, else ``base-2``, ``base-3``, ..."""
+    candidate, n = base, 1
+    while (runs_dir / candidate).exists():
+        n += 1
+        candidate = f"{base}-{n}"
+    return candidate
+
+
 class RunContext:
     SUBDIRS = ("pages", "extractions", "media", "state")
 
-    def __init__(self, spec: TaskSpec, settings: Settings, *, task_id: str | None = None) -> None:
+    def __init__(
+        self,
+        spec: TaskSpec,
+        settings: Settings,
+        *,
+        task_id: str | None = None,
+        echo: bool = True,
+        origin: str = "cli",
+    ) -> None:
         self.spec = spec
         self.settings = settings
-        self.task_id = task_id or make_task_id(spec)
+        # An explicit task_id re-uses its folder (``harvest run``); a fresh id
+        # gets a numeric suffix if two identical jobs start in the same second.
+        self.task_id = task_id or _unique_id(settings.runs_dir, make_task_id(spec))
         self.dir = settings.runs_dir / self.task_id
         for name in self.SUBDIRS:
             (self.dir / name).mkdir(parents=True, exist_ok=True)
 
-        self.logger = RunLogger(self.dir / "run.log")
+        self.logger = RunLogger(self.dir / "run.log", echo=echo)
         # media/ doubles as the browser's download directory.
         self.engine = CrawlEngine(
             downloads_path=self.dir / "media",
             retries=settings.retries,
             backoff=settings.retry_backoff,
         )
-        self.manifest = Manifest(task_id=self.task_id, spec=spec)
+        self.manifest = Manifest(task_id=self.task_id, spec=spec, origin=origin)
 
         # Providers are resolved lazily so tasks that don't need an LLM (the
         # zero-API-key path) never trip a missing-key error at construction.
@@ -117,6 +136,11 @@ class RunContext:
     def save(self) -> None:
         """Persist the spec and manifest — safe to call repeatedly."""
         self.write_json("task.json", self.spec)
+        self.write_json("manifest.json", self.manifest)
+
+    def set_status(self, status: str) -> None:
+        """Record a non-terminal status change (queued -> running) on disk."""
+        self.manifest.status = status  # type: ignore[assignment]
         self.write_json("manifest.json", self.manifest)
 
     def finish(self, status: str = "ok", error: str | None = None) -> None:

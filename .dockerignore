@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+.claude
+**/__pycache__
+runs
+output
+profiles/auth
+legacy
+docs

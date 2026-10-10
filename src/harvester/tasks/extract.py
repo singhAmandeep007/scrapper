@@ -24,12 +24,15 @@ class ExtractTask:
 
     async def run(self, ctx):  # type: ignore[override]
         spec = ctx.spec
-        schema_path = spec.options.get("schema")
+        # The schema is inline (CLI and API both embed it, keeping task.json
+        # self-contained); a path string is still accepted from older task.json files.
+        schema = spec.options.get("schema")
         instruction = spec.options.get("instruction")
 
-        if schema_path:
-            schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
-            ctx.logger.step(f"extract via CSS schema {schema_path} (no LLM)")
+        if schema:
+            if isinstance(schema, str):
+                schema = json.loads(Path(schema).read_text(encoding="utf-8"))
+            ctx.logger.step(f"extract via CSS schema {schema.get('name', '(unnamed)')} (no LLM)")
             strategy = JsonCssExtractionStrategy(schema)
         elif instruction:
             if spec.provider == "none":
@@ -42,7 +45,7 @@ class ExtractTask:
                 extra_args={"temperature": 0, "max_tokens": 1500},
             )
         else:
-            raise RuntimeError("extract needs either --schema <file> or --instruction <text>")
+            raise RuntimeError("extract needs either a CSS schema (--schema <file>) or an instruction")
 
         result = await ctx.engine.fetch(spec.url, extraction=strategy)
         ctx.manifest.pages.append(save_page(ctx, result, index=0))

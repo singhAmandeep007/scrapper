@@ -19,11 +19,8 @@ from __future__ import annotations
 import json
 import re
 
-import os
-
-from ..config import Settings
 from ..models import MediaCandidate
-from .base import SiteAdapter, SiteAuth
+from .base import SiteAdapter
 from .registry import SITES
 
 _FEED_API = "https://app-api.pixverse.ai/creative_platform/content/relation/list"
@@ -34,6 +31,7 @@ _STOPWORDS = {"and", "or", "the", "a", "of", "with", "in", "on"}
 class PixverseAdapter(SiteAdapter):
     name = "pixverse"
     domains = ("app.pixverse.ai", "pixverse.ai")
+    cookie_domain = ".pixverse.ai"
     default_kind = "video"
     needs_scan = True
     wait_for = None
@@ -121,19 +119,3 @@ class PixverseAdapter(SiteAdapter):
             if c.get("name") == name:
                 return c.get("value")
         return None
-
-    def auth(self, settings: Settings) -> SiteAuth:
-        # Precedence: explicit env var > a session saved by `harvest login`.
-        storage_state = os.getenv("PIXVERSE_STORAGE_STATE")
-        if not storage_state:
-            saved = self.storage_state_path(settings)
-            storage_state = str(saved) if saved.exists() else None
-        cookie_header = os.getenv("PIXVERSE_COOKIE")
-        cookies = None
-        if cookie_header:
-            cookies = [
-                {"name": n.strip(), "value": v.strip(), "domain": ".pixverse.ai", "path": "/"}
-                for n, _, v in (pair.partition("=") for pair in cookie_header.split(";"))
-                if n.strip()
-            ]
-        return SiteAuth(cookies=cookies, storage_state=storage_state)

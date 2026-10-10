@@ -7,6 +7,9 @@ process exit code: 0 = healthy, 1 = a hard problem was found.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from .config import Settings
 from .crawl.media import MEDIA_KINDS
 from .crawl.scoring import MATCHERS
@@ -72,18 +75,31 @@ def _check_ollama(settings: Settings) -> int:
         return 0  # a warning, not fatal — user may switch providers
 
 
-def _check_browser() -> int:
-    # A filesystem check (not a driver launch) keeps doctor fast and side-effect
-    # free — launching sync_playwright here would leave dangling async tasks.
-    from pathlib import Path
-
+def _playwright_cache() -> Path:
+    env = os.getenv("PLAYWRIGHT_BROWSERS_PATH")  # set in the Docker image
+    if env and env != "0":
+        return Path(env)
     cache = Path.home() / "Library" / "Caches" / "ms-playwright"  # macOS
     if not cache.exists():
         cache = Path.home() / ".cache" / "ms-playwright"  # linux
-    chromium = sorted(cache.glob("chromium-*")) if cache.exists() else []
-    if chromium:
-        print(f"  {_OK} Playwright Chromium installed ({chromium[-1].name})")
+    return cache
+
+
+def browser_installed() -> Path | None:
+    """The newest installed Playwright Chromium, or None.
+
+    A filesystem check (not a driver launch) keeps this fast and side-effect
+    free: launching sync_playwright here would leave dangling async tasks."""
+    cache = _playwright_cache()
+    chromium = sorted(cache.glob("chromium*")) if cache.exists() else []
+    return chromium[-1] if chromium else None
+
+
+def _check_browser() -> int:
+    found = browser_installed()
+    if found:
+        print(f"  {_OK} Playwright Chromium installed ({found.name})")
         return 0
-    print(f"  {_WARN} No Playwright Chromium found under {cache}")
+    print(f"  {_WARN} No Playwright Chromium found under {_playwright_cache()}")
     print("      Run: poetry run crawl4ai-setup")
     return 0

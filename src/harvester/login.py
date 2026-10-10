@@ -122,6 +122,7 @@ def run_login(
             print("  (non-interactive with no --wait; saving current state immediately)")
 
         context.storage_state(path=str(dest))
+        os.chmod(dest, 0o600)  # live session tokens: owner-only
         browser.close()
 
     print(f"\n✔ Session saved to {dest}")
