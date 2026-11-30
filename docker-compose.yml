@@ -1,0 +1,45 @@
+# harvester as a local service for other containers (n8n, agents) and the host.
+#
+#   docker compose up -d --build
+#   curl -H "Authorization: Bearer $HARVEST_API_KEY" http://127.0.0.1:8420/v1/sites
+#
+# Other compose projects reach it at http://harvester:8420 by joining the
+# external network "harvester" (see docs/service.md).
+
+services:
+  harvester:
+    build: .
+    image: harvester:latest
+    container_name: harvester
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Container-internal layout; pinned so host values in .env can't leak in.
+      HARVEST_HOST: 0.0.0.0
+      HARVEST_PORT: "8420"
+      HARVEST_RUNS_DIR: /app/runs
+      HARVEST_PROFILES_DIR: /app/profiles
+      # Required: everything except /healthz needs this bearer token.
+      HARVEST_API_KEY: ${HARVEST_API_KEY:?set HARVEST_API_KEY in .env (e.g. openssl rand -hex 32)}
+      # Fallback base for file links; HTTP callers get links from the address they used.
+      HARVEST_PUBLIC_URL: ${HARVEST_DOCKER_PUBLIC_URL:-http://harvester:8420}
+      # The host's Ollama, not the container's loopback.
+      OLLAMA_API_BASE: ${OLLAMA_API_BASE_DOCKER:-http://host.docker.internal:11434}
+    ports:
+      # Host loopback only; other containers use the compose network instead.
+      - "127.0.0.1:${HARVEST_DOCKER_PORT:-8420}:8420"
+    volumes:
+      # Shared with the host: outputs, and sessions saved by `harvest login` on the host.
+      - ./runs:/app/runs
+      - ./profiles:/app/profiles
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: "1gb"
+    init: true
+
+networks:
+  default:
+    name: harvester

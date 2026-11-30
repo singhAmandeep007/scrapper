@@ -13,10 +13,8 @@ clips in page order (use ``--match order``).
 
 from __future__ import annotations
 
-import os
 
-from ..config import Settings
-from .base import SiteAdapter, SiteAuth
+from .base import SiteAdapter
 from .registry import SITES
 
 
@@ -24,6 +22,7 @@ from .registry import SITES
 class KlingAdapter(SiteAdapter):
     name = "kling"
     domains = ("kling.ai", "www.kling.ai", "app.klingai.com", "klingai.com")
+    cookie_domain = ".klingai.com"
     default_kind = "video"
     needs_scan = True
     login_url = "https://kling.ai/dev"
@@ -61,17 +60,3 @@ class KlingAdapter(SiteAdapter):
         # No public search endpoint; crawl whatever URL was given (homepage shows
         # the showcase reel). An authed app URL can be passed directly instead.
         return [url]
-
-    def auth(self, settings: Settings) -> SiteAuth:
-        storage_state = os.getenv("KLING_STORAGE_STATE")
-        if not storage_state:
-            saved = self.storage_state_path(settings)
-            storage_state = str(saved) if saved.exists() else None
-        cookie = os.getenv("KLING_COOKIE")
-        cookies = None
-        if cookie:
-            cookies = [
-                {"name": n.strip(), "value": v.strip(), "domain": ".klingai.com", "path": "/"}
-                for n, _, v in (p.partition("=") for p in cookie.split(";")) if n.strip()
-            ]
-        return SiteAuth(cookies=cookies, storage_state=storage_state)

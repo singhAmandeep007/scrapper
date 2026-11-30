@@ -1,0 +1,11 @@
+name: harvester
+version: 1.0.0
+description: "/harvester slash command: crawl pages, fetch news, and find and download media through the local harvester service. Runs only when you type /harvester; it adds no tools to the agent."
+author: Amandeep Singh
+requires_env:
+  - name: HARVESTER_API_KEY
+    description: "Bearer token of the harvester service (HARVEST_API_KEY in the scrapper .env)"
+    secret: true
+  - name: HARVESTER_URL
+    description: "harvester service URL (default http://127.0.0.1:8420)"
+    secret: false

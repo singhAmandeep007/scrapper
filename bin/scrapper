@@ -5,6 +5,8 @@
 #   /path/to/scrapper/bin/scrapper crawl https://example.com
 #   /path/to/scrapper/bin/scrapper media-harvest https://example.com --query "cats" --limit 5
 #   /path/to/scrapper/bin/scrapper doctor
+#   /path/to/scrapper/bin/scrapper mcp      # MCP server over stdio (agents spawn this)
+#   /path/to/scrapper/bin/scrapper serve    # REST API + MCP over HTTP (see docs/service.md)
 #   /path/to/scrapper/bin/scrapper --json media-harvest https://example.com --query "dogs" --limit 3
 #
 # The wrapper resolves the project root, activates the venv, and passes all

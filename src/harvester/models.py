@@ -98,15 +98,32 @@ class PageRecord(BaseModel):
     error: str | None = None
 
 
+JobStatus = Literal["queued", "running", "ok", "error", "cancelled"]
+# Statuses after which a job will never change again.
+TERMINAL_STATUSES: frozenset[str] = frozenset({"ok", "error", "cancelled"})
+
+
+class JobOutcome(BaseModel):
+    """What a finished task reported: its one-line summary plus task-specific data
+    (e.g. ``downloaded``/``candidates`` for media-harvest, ``preview`` for crawl)."""
+
+    summary: str
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
 class Manifest(BaseModel):
     """The index of a task folder — the one file to read to understand a run."""
 
     task_id: str
     spec: TaskSpec
+    # Who started the run: the CLI, or the long-running service (REST / MCP).
+    # The service only recovers its own interrupted jobs on restart.
+    origin: Literal["cli", "service"] = "cli"
     started_at: str = Field(default_factory=_now)
     finished_at: str | None = None
-    status: Literal["running", "ok", "error"] = "running"
+    status: JobStatus = "running"
     error: str | None = None
+    result: JobOutcome | None = None
     pages: list[PageRecord] = Field(default_factory=list)
     media: list[MediaItem] = Field(default_factory=list)
     extractions: list[str] = Field(default_factory=list)
