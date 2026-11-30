@@ -10,6 +10,8 @@ build/
 
 # Environment and secrets
 .env
+.env.*
+!.env.example
 
 # Harvester runtime data
 runs/
@@ -27,3 +29,4 @@ legacy/nodejs/images/
 # IDE
 .vscode/
 .idea/
+.claude/

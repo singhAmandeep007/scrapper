@@ -3,6 +3,7 @@ name = "harvester"
 version = "0.2.0"
 description = "Modular, multi-task web-harvesting framework built on Crawl4AI"
 authors = ["Amandeep Singh <55043082+singhAmandeep007@users.noreply.github.com>"]
+license = "MIT"
 readme = "README.md"
 packages = [{ include = "harvester", from = "src" }]
 

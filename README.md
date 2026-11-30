@@ -8,7 +8,12 @@ with everything it did: responses, params, extractions, and downloads.
 Designed to be consumed by other applications: as a local **service** (REST API +
 MCP for agents like Hermes, Claude, or n8n), or via the CLI with JSON output.
 
+Licensed under the [MIT License](LICENSE).
+This license covers the project code, not content fetched from third-party websites or dependencies.
+
 ## Setup
+
+Requires Python 3.11+ and [Poetry](https://python-poetry.org/).
 
 ```bash
 cd /path/to/scrapper
@@ -111,7 +116,7 @@ result says where its files are (local path, HTTP url, `harvester://` resource) 
 suggests the next tool calls. Gated sites use
 the session from `harvest login <site>` or credentials uploaded with
 `PUT /v1/sites/<site>/auth`. Full guide with Hermes, Claude Code, and n8n setups:
-[docs/service.md](docs/service.md).
+[docs/service.md](docs/service.md). In Hermes, run it on demand with the `/harvester` command: [docs/hermes.md](docs/hermes.md).
 
 ### From the CLI
 
@@ -158,11 +163,16 @@ src/harvester/
 bin/scrapper                       wrapper script for external consumption
 Dockerfile docker-compose.yml      the service as a container
 docs/service.md                    running and connecting to the service
+docs/hermes.md                     using harvester from Hermes Agent (/harvester)
+integrations/hermes/harvester/     Hermes plugin providing the /harvester command
+docs/architecture.md               architecture and task-flow diagrams
 docs/crawl4ai-guide.md             Crawl4AI reference
 profiles/                          cached + hand-written site modules
 runs/                              task outputs (gitignored)
 legacy/nodejs/                     archived Puppeteer prototype
 ```
+
+See [architecture and task-flow diagrams](docs/architecture.md), the [service guide](docs/service.md), and the [Hermes guide](docs/hermes.md).
 
 References: [Crawl4AI docs](https://docs.crawl4ai.com/) ·
 [installation](https://docs.crawl4ai.com/core/installation/) ·

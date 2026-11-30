@@ -216,12 +216,13 @@ Ready-made workflows a client can list: `harvest_media(site_url, what, count)`, 
 
 ### Hermes Agent
 
-In `~/.hermes/config.yaml`, either let Hermes spawn it:
+For setup, everyday use and troubleshooting, see [hermes.md](hermes.md).
+In short, in `~/.hermes/config.yaml`, either let Hermes spawn it:
 
 ```yaml
 mcp_servers:
   harvester:
-    command: /Users/<you>/Developer/github/scrapper/bin/scrapper
+    command: /path/to/scrapper/bin/scrapper
     args: ["mcp"]
     timeout: 300
 ```
@@ -240,7 +241,7 @@ mcp_servers:
 ### Claude Code
 
 ```bash
-claude mcp add harvester -- /Users/<you>/Developer/github/scrapper/bin/scrapper mcp
+claude mcp add harvester -- /path/to/scrapper/bin/scrapper mcp
 ```
 
 ```bash

@@ -47,6 +47,7 @@ from ..models import TERMINAL_STATUSES, JobStatus
 from ..sites import SITES
 from .jobs import JobActive, JobManager, JobNotFound
 from .mcp import build_mcp
+from .mcp_results import next_steps
 from .views import file_listing, job_view, request_base_url, sites_view
 
 _PUBLIC_PATHS = frozenset({"/healthz", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
@@ -146,7 +147,11 @@ def _job_routes(app: FastAPI, jobs: JobManager, settings: Settings) -> None:
     def respond(job_id: str) -> JSONResponse:
         manifest = jobs.get(job_id)
         code = 200 if manifest.status in TERMINAL_STATUSES else 202
-        return JSONResponse(job_view(manifest, settings), status_code=code)
+        view = job_view(manifest, settings)
+        # Same suggestions MCP results carry (named by MCP tool); clients like
+        # the Hermes /harvester plugin translate them into their own commands.
+        view["next_steps"] = next_steps(view, settings)
+        return JSONResponse(view, status_code=code)
 
     def lookup(job_id: str):
         try:
